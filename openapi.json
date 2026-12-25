@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Hostlinku AI Gateway API",
-    "version": "0.1.0",
-    "description": "Unified AI gateway supporting OpenAI Chat Completions (/v1/chat/completions), Anthropic Messages (/v1/messages), OpenAI Responses (/v1/responses), model discovery (/v1/models), and public USD pricing catalog (/api/public/models).",
+    "version": "0.2.0",
+    "description": "Unified AI gateway specification covering four wire protocols — OpenAI Chat Completions (/v1/chat/completions), OpenAI Responses (/v1/responses), Anthropic Messages (/v1/messages & /v1/messages/count_tokens), and Google Gemini Native (/v1beta/models/{model}:generateContent & :streamGenerateContent) — plus model discovery (/v1/models) and the four-layer public catalog API (/api/public/*). One API key accesses all active Dedicated and Performance models; each model routes automatically to its assigned tier.",
     "contact": {
       "name": "Hostlinku Documentation",
       "url": "https://docs.hostlinku.com"
@@ -19,48 +19,266 @@
       "description": "Hostlinku Production Gateway"
     }
   ],
+  "tags": [
+    {
+      "name": "Gateway Models",
+      "description": "Authenticated model discovery and USD pricing for your API key."
+    },
+    {
+      "name": "Wire Protocols",
+      "description": "Four compatible inference surfaces sharing one API key and prepaid USD balance."
+    },
+    {
+      "name": "Public Catalog",
+      "description": "Unauthenticated catalog, pricing, and 30-day health endpoints."
+    }
+  ],
   "components": {
     "securitySchemes": {
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Hostlinku API key (`sk-...`) created in https://console.hostlinku.com"
+        "description": "Hostlinku API key (`sk-...`) created in https://console.hostlinku.cloud/api-keys/"
       },
       "anthropicKeyAuth": {
         "type": "apiKey",
         "in": "header",
         "name": "x-api-key",
         "description": "Hostlinku API key (`sk-...`) passed via Anthropic-style `x-api-key` header"
+      },
+      "geminiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-goog-api-key",
+        "description": "Hostlinku API key (`sk-...`) passed via Google Gemini `x-goog-api-key` header (also accepts `x-api-key` and `Authorization: Bearer`)"
+      }
+    },
+    "schemas": {
+      "ServiceMode": {
+        "type": "string",
+        "enum": ["performance", "dedicated"],
+        "description": "Active routing tier. Dedicated serves direct GPU infrastructure; Performance serves managed multi-upstream routes."
+      },
+      "HostlinkuUsageBlock": {
+        "type": "object",
+        "properties": {
+          "cost": { "type": "number", "description": "Charged request cost in USD." },
+          "currency": { "type": "string", "const": "USD" },
+          "serviceMode": { "$ref": "#/components/schemas/ServiceMode" },
+          "latencyMs": { "type": "number", "description": "Gateway end-to-end latency in milliseconds." }
+        }
+      },
+      "HostlinkuErrorEnvelope": {
+        "type": "object",
+        "required": ["status", "error"],
+        "properties": {
+          "status": { "type": "string", "const": "error" },
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string", "example": "VALIDATION_FAILED" },
+              "message": { "type": "string", "example": "The request body is invalid." },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": { "type": "string" },
+                        "message": { "type": "string" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "AnthropicErrorEnvelope": {
+        "type": "object",
+        "required": ["type", "error"],
+        "properties": {
+          "type": { "type": "string", "const": "error" },
+          "error": {
+            "type": "object",
+            "required": ["type", "message"],
+            "properties": {
+              "type": { "type": "string", "example": "invalid_request_error" },
+              "message": { "type": "string", "example": "The request body is invalid." }
+            }
+          }
+        }
+      },
+      "OpenAIResponsesErrorEnvelope": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["message", "type", "code"],
+            "properties": {
+              "message": { "type": "string", "example": "The request body is invalid." },
+              "type": { "type": "string", "example": "invalid_request_error" },
+              "param": { "type": ["string", "null"], "example": null },
+              "code": { "type": "string", "example": "invalid_request" }
+            }
+          }
+        }
+      },
+      "GeminiErrorEnvelope": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message", "status"],
+            "properties": {
+              "code": { "type": "integer", "example": 401 },
+              "message": { "type": "string", "example": "Authentication required. Provide a valid Hostlinku API key." },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "INVALID_ARGUMENT",
+                  "UNAUTHENTICATED",
+                  "PERMISSION_DENIED",
+                  "NOT_FOUND",
+                  "RESOURCE_EXHAUSTED",
+                  "INTERNAL",
+                  "UNAVAILABLE"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "PriceRates": {
+        "type": "object",
+        "properties": {
+          "input": { "type": ["number", "null"] },
+          "output": { "type": ["number", "null"] },
+          "cacheRead": { "type": ["number", "null"] },
+          "cacheWrite5m": { "type": ["number", "null"] }
+        }
+      },
+      "PublicPriceTier": {
+        "type": "object",
+        "properties": {
+          "minTokens": { "type": "integer", "example": 100001 },
+          "input": { "type": ["number", "null"] },
+          "output": { "type": ["number", "null"] },
+          "cacheRead": { "type": ["number", "null"] },
+          "cacheWrite5m": { "type": ["number", "null"] }
+        }
+      },
+      "PublicModelSummary": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "claude-haiku-5-5" },
+          "object": { "type": "string", "const": "model" },
+          "displayName": { "type": "string", "example": "Claude Haiku 5.5" },
+          "vendor": { "type": "string", "example": "Anthropic" },
+          "family": { "type": "string", "example": "claude" },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "contextWindowTokens": { "type": "integer", "example": 1000000 },
+              "maxOutputTokens": { "type": "integer", "example": 128000 }
+            }
+          },
+          "modalities": {
+            "type": "object",
+            "properties": {
+              "input": { "type": "array", "items": { "type": "string" } },
+              "output": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "serviceModes": { "type": "array", "items": { "$ref": "#/components/schemas/ServiceMode" } },
+          "releaseDate": { "type": ["string", "null"], "format": "date-time" }
+        }
       }
     }
   },
   "paths": {
     "/v1/models": {
       "get": {
+        "tags": ["Gateway Models"],
         "operationId": "listAuthorizedModels",
-        "summary": "List models available for your API key's Service Mode",
+        "summary": "List all active Dedicated and Performance models",
         "security": [{ "bearerAuth": [] }, { "anthropicKeyAuth": [] }],
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["compact"] },
+            "description": "Pass `compact` to return only `id`, `object`, `created`, and `owned_by`."
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OpenAI-compatible list of available model objects",
+            "description": "OpenAI-compatible list of active models with per-model `service_mode` and USD pricing",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "object": { "type": "string", "example": "list" },
+                    "object": { "type": "string", "const": "list" },
+                    "service_mode": { "type": "string", "description": "Legacy key metadata; does not restrict catalog access." },
                     "data": { "type": "array", "items": { "type": "object" } }
                   }
                 }
               }
             }
           },
-          "401": { "description": "Missing or invalid API key" }
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          }
+        }
+      }
+    },
+    "/v1/models/{model}": {
+      "get": {
+        "tags": ["Gateway Models"],
+        "operationId": "retrieveGatewayModel",
+        "summary": "Retrieve metadata and USD pricing for one callable model",
+        "security": [{ "bearerAuth": [] }, { "anthropicKeyAuth": [] }],
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "deepseek-v4-1-flash"
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["compact"] }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Single gateway model object" },
+          "401": {
+            "description": "Unauthorized",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          },
+          "404": {
+            "description": "Model not found or retired",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          }
         }
       }
     },
     "/v1/chat/completions": {
       "post": {
+        "tags": ["Wire Protocols"],
         "operationId": "createChatCompletion",
         "summary": "OpenAI-compatible Chat Completions (supports SSE streaming)",
         "security": [{ "bearerAuth": [] }],
@@ -72,7 +290,7 @@
                 "type": "object",
                 "required": ["model", "messages"],
                 "properties": {
-                  "model": { "type": "string", "example": "gpt-5-5" },
+                  "model": { "type": "string", "example": "gpt-6-3-astra" },
                   "messages": {
                     "type": "array",
                     "items": {
@@ -85,28 +303,62 @@
                     }
                   },
                   "stream": { "type": "boolean", "default": false },
+                  "stream_options": {
+                    "type": "object",
+                    "properties": {
+                      "include_usage": { "type": "boolean" }
+                    }
+                  },
                   "max_tokens": { "type": "integer", "example": 256 },
-                  "temperature": { "type": "number", "minimum": 0, "maximum": 2 }
+                  "max_completion_tokens": { "type": "integer" },
+                  "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
+                  "tools": { "type": "array", "items": { "type": "object" } },
+                  "response_format": { "type": "object" }
                 }
               }
             }
           }
         },
         "responses": {
-          "200": { "description": "Chat completion JSON response or SSE stream" },
-          "400": { "description": "Invalid request or max_tokens exceeds model limit" },
-          "401": { "description": "Unauthorized" },
-          "402": { "description": "Insufficient balance or API key spending limit reached" },
-          "404": { "description": "Model slug not found" },
-          "422": { "description": "Validation failed" },
-          "429": { "description": "Rate limit exceeded" }
+          "200": {
+            "description": "Chat completion JSON response (with `hostlinku` cost/latency block) or SSE stream ending with `data: [DONE]`"
+          },
+          "400": {
+            "description": "Invalid JSON or max_tokens exceeds model limit",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          },
+          "402": {
+            "description": "Insufficient balance or API key spending limit reached",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          },
+          "404": {
+            "description": "MODEL_NOT_FOUND",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (Chat Completions returns 422 on schema validation errors)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          },
+          "429": {
+            "description": "RATE_LIMITED (check Retry-After)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          },
+          "503": {
+            "description": "MODEL_AT_CAPACITY or MODEL_UNAVAILABLE",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          }
         }
       }
     },
     "/v1/messages": {
       "post": {
+        "tags": ["Wire Protocols"],
         "operationId": "createAnthropicMessage",
-        "summary": "Anthropic Messages API (supports Claude Code, prompt caching, and SSE streaming)",
+        "summary": "Anthropic Messages API (Claude Code, prompt caching, SSE streaming)",
         "security": [{ "anthropicKeyAuth": [] }, { "bearerAuth": [] }],
         "parameters": [
           {
@@ -124,11 +376,22 @@
                 "type": "object",
                 "required": ["model", "max_tokens", "messages"],
                 "properties": {
-                  "model": { "type": "string", "example": "claude-haiku-4-5" },
-                  "max_tokens": { "type": "integer", "example": 256 },
-                  "stream": { "type": "boolean", "default": false },
+                  "model": { "type": "string", "example": "claude-haiku-5-5" },
+                  "max_tokens": { "type": "integer", "example": 512 },
                   "system": {},
-                  "messages": { "type": "array", "items": { "type": "object" } },
+                  "stream": { "type": "boolean", "default": false },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["role", "content"],
+                      "properties": {
+                        "role": { "type": "string", "enum": ["user", "assistant"] },
+                        "content": {}
+                      }
+                    }
+                  },
+                  "tools": { "type": "array", "items": { "type": "object" } },
                   "thinking": { "type": "object" }
                 }
               }
@@ -136,20 +399,49 @@
           }
         },
         "responses": {
-          "200": { "description": "Anthropic message JSON response or SSE stream" },
-          "400": { "description": "invalid_request_error" },
-          "401": { "description": "authentication_error" },
-          "402": { "description": "billing_error" },
-          "404": { "description": "not_found_error" },
-          "429": { "description": "rate_limit_error" }
+          "200": { "description": "Anthropic Message JSON response or SSE event stream" },
+          "400": {
+            "description": "Invalid request or schema validation error",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicErrorEnvelope" } } }
+          },
+          "401": {
+            "description": "Authentication error",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicErrorEnvelope" } } }
+          },
+          "402": {
+            "description": "Insufficient balance or API key spending limit reached",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicErrorEnvelope" } } }
+          },
+          "404": {
+            "description": "Model not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicErrorEnvelope" } } }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicErrorEnvelope" } } }
+          },
+          "503": {
+            "description": "Model temporarily unavailable or at capacity",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicErrorEnvelope" } } }
+          }
         }
       }
     },
     "/v1/messages/count_tokens": {
       "post": {
-        "operationId": "countAnthropicMessageTokens",
-        "summary": "Count input tokens without deducting USD balance",
+        "tags": ["Wire Protocols"],
+        "operationId": "countAnthropicTokens",
+        "summary": "Estimate Anthropic-format input tokens at no USD cost",
+        "description": "Free endpoint used by Claude Code for 1M context auto-compaction without deducting balance.",
         "security": [{ "anthropicKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "anthropic-version",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string", "default": "2023-06-01" }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -158,10 +450,10 @@
                 "type": "object",
                 "required": ["model", "messages"],
                 "properties": {
-                  "model": { "type": "string", "example": "claude-haiku-4-5" },
-                  "messages": { "type": "array", "items": { "type": "object" } },
+                  "model": { "type": "string", "example": "claude-haiku-5-5" },
                   "system": {},
-                  "tools": { "type": "array", "items": { "type": "object" } }
+                  "tools": { "type": "array", "items": { "type": "object" } },
+                  "messages": { "type": "array", "items": { "type": "object" } }
                 }
               }
             }
@@ -169,25 +461,33 @@
         },
         "responses": {
           "200": {
-            "description": "Token count result",
+            "description": "Estimated token count",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {
-                    "input_tokens": { "type": "integer", "example": 16 }
-                  }
+                  "properties": { "input_tokens": { "type": "integer", "example": 12 } }
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicErrorEnvelope" } } }
+          },
+          "401": {
+            "description": "Authentication error",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicErrorEnvelope" } } }
           }
         }
       }
     },
     "/v1/responses": {
       "post": {
+        "tags": ["Wire Protocols"],
         "operationId": "createOpenAIResponse",
-        "summary": "OpenAI Responses API (stateless; send full history in input with store: false)",
+        "summary": "Stateless OpenAI Responses API (Codex CLI & Agents SDK)",
+        "description": "Stateless surface: send full conversation context in `input` and prefer `max_output_tokens >= 256` for reasoning models.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": {
           "required": true,
@@ -197,44 +497,352 @@
                 "type": "object",
                 "required": ["model", "input"],
                 "properties": {
-                  "model": { "type": "string", "example": "gpt-5-5" },
+                  "model": { "type": "string", "example": "gpt-6-3-astra" },
                   "input": {},
                   "instructions": { "type": "string" },
                   "max_output_tokens": { "type": "integer", "example": 256 },
-                  "stream": { "type": "boolean", "default": false },
+                  "reasoning": { "type": "object" },
+                  "tools": { "type": "array", "items": { "type": "object" } },
                   "store": { "type": "boolean", "default": false },
-                  "tools": { "type": "array", "items": { "type": "object" } }
+                  "stream": { "type": "boolean", "default": false }
                 }
               }
             }
           }
         },
         "responses": {
-          "200": { "description": "Responses API JSON output or SSE stream" },
-          "400": { "description": "invalid_request_error" },
-          "401": { "description": "authentication_error" },
-          "402": { "description": "insufficient_quota" },
-          "404": { "description": "not_found_error" },
-          "429": { "description": "rate_limit_error" }
+          "200": { "description": "Responses API JSON object or SSE event stream" },
+          "400": {
+            "description": "Invalid request or schema validation error",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OpenAIResponsesErrorEnvelope" } } }
+          },
+          "401": {
+            "description": "invalid_api_key",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OpenAIResponsesErrorEnvelope" } } }
+          },
+          "402": {
+            "description": "Insufficient balance or API key spending limit reached",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OpenAIResponsesErrorEnvelope" } } }
+          },
+          "404": {
+            "description": "model_not_found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OpenAIResponsesErrorEnvelope" } } }
+          },
+          "429": {
+            "description": "rate_limit_exceeded",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OpenAIResponsesErrorEnvelope" } } }
+          },
+          "503": {
+            "description": "Model temporarily unavailable or at capacity",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OpenAIResponsesErrorEnvelope" } } }
+          }
+        }
+      }
+    },
+    "/v1beta/models/{model}:generateContent": {
+      "post": {
+        "tags": ["Wire Protocols"],
+        "operationId": "geminiGenerateContent",
+        "summary": "Google Gemini Native generateContent (JSON)",
+        "description": "Compatible with `@google/genai`, `google-generativeai`, and Gemini CLI. Accepts `x-goog-api-key`, `x-api-key`, or `Authorization: Bearer`. Converts requests to Chat Completions internally; `safetySettings` and `cachedContent` are not forwarded.",
+        "security": [{ "geminiKeyAuth": [] }, { "anthropicKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "gemini-4-hydrogen"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["contents"],
+                "properties": {
+                  "contents": {
+                    "oneOf": [
+                      { "type": "string" },
+                      { "type": "array", "items": { "type": "object" } },
+                      {
+                        "type": "object",
+                        "required": ["parts"],
+                        "properties": { "parts": { "type": "array", "items": { "type": "object" } } }
+                      }
+                    ]
+                  },
+                  "systemInstruction": { "type": "object" },
+                  "tools": { "type": "array", "items": { "type": "object" } },
+                  "toolConfig": { "type": "object" },
+                  "generationConfig": {
+                    "type": "object",
+                    "properties": {
+                      "maxOutputTokens": { "type": "integer", "example": 512 },
+                      "temperature": { "type": "number" },
+                      "topP": { "type": "number" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Gemini JSON response with `candidates`, `responseId`, `modelVersion`, and `hostlinku` block",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "candidates": { "type": "array", "items": { "type": "object" } },
+                    "responseId": { "type": "string" },
+                    "modelVersion": { "type": "string", "example": "gemini-4-hydrogen" },
+                    "usageMetadata": { "type": "object" },
+                    "hostlinku": { "$ref": "#/components/schemas/HostlinkuUsageBlock" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_ARGUMENT",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "402": {
+            "description": "PERMISSION_DENIED (insufficient balance or key spending limit)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "405": {
+            "description": "Method not allowed (use POST)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "429": {
+            "description": "RESOURCE_EXHAUSTED",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "503": {
+            "description": "UNAVAILABLE",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          }
+        }
+      }
+    },
+    "/v1beta/models/{model}:streamGenerateContent": {
+      "post": {
+        "tags": ["Wire Protocols"],
+        "operationId": "geminiStreamGenerateContent",
+        "summary": "Google Gemini Native streamGenerateContent (SSE)",
+        "description": "Streams JSON payloads over `data:` SSE frames with `?alt=sse`. There is no `[DONE]` sentinel; after headers are sent, stream failures emit an `error` JSON object.",
+        "security": [{ "geminiKeyAuth": [] }, { "anthropicKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "gemini-4-hydrogen"
+          },
+          {
+            "name": "alt",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["sse"], "default": "sse" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["contents"],
+                "properties": {
+                  "contents": {},
+                  "systemInstruction": { "type": "object" },
+                  "tools": { "type": "array", "items": { "type": "object" } },
+                  "generationConfig": { "type": "object" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "SSE stream of Gemini candidate JSON chunks (no `[DONE]` marker)" },
+          "400": {
+            "description": "INVALID_ARGUMENT",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "402": {
+            "description": "PERMISSION_DENIED",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "429": {
+            "description": "RESOURCE_EXHAUSTED",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          },
+          "503": {
+            "description": "UNAVAILABLE",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GeminiErrorEnvelope" } } }
+          }
         }
       }
     },
     "/api/public/models": {
       "get": {
-        "operationId": "getPublicModelCatalog",
-        "summary": "Fetch public model catalog and live USD pricing across Service Modes (no auth required)",
+        "tags": ["Public Catalog"],
+        "operationId": "getPublicModels",
+        "summary": "Public model list (identity, limits, capabilities, no pricing)",
         "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "vendor", "in": "query", "schema": { "type": "string" } },
+          { "name": "family", "in": "query", "schema": { "type": "string" } },
+          { "name": "capability", "in": "query", "schema": { "type": "string" } },
+          { "name": "serviceMode", "in": "query", "schema": { "$ref": "#/components/schemas/ServiceMode" } },
           {
-            "name": "limit",
+            "name": "sort",
             "in": "query",
-            "required": false,
-            "schema": { "type": "integer", "default": 50, "maximum": 100 }
-          }
+            "schema": {
+              "type": "string",
+              "enum": ["recommended", "popular", "newest", "price-asc", "price-desc", "context-desc", "name-asc"]
+            }
+          },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } }
         ],
         "responses": {
           "200": {
-            "description": "Public catalog with live USD rates per Service Mode"
+            "description": "Paginated model list under `data.items`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "const": "success" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": { "type": "array", "items": { "$ref": "#/components/schemas/PublicModelSummary" } },
+                        "total": { "type": "integer" },
+                        "page": { "type": "integer" },
+                        "pageSize": { "type": "integer" },
+                        "totalPages": { "type": "integer" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
+        }
+      }
+    },
+    "/api/public/models/{slug}": {
+      "get": {
+        "tags": ["Public Catalog"],
+        "operationId": "getPublicModelDetail",
+        "summary": "Full technical specification for one public model",
+        "parameters": [
+          { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "example": "claude-haiku-5-5" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Model identity, limits, modalities, capabilities, protocol support (`openaiChatCompletions`, `openaiResponses`, `anthropicMessages`, `googleGemini`), and lifecycle"
+          },
+          "404": {
+            "description": "Model not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          }
+        }
+      }
+    },
+    "/api/public/pricing": {
+      "get": {
+        "tags": ["Public Catalog"],
+        "operationId": "getPublicPricing",
+        "summary": "USD pricing catalog per 1M tokens across Dedicated and Performance models",
+        "parameters": [
+          { "name": "serviceMode", "in": "query", "schema": { "$ref": "#/components/schemas/ServiceMode" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "USD pricing items under `data.items` with `prices`, `official`, `originalTiers`, and `modes`"
+          }
+        }
+      }
+    },
+    "/api/public/models/{slug}/pricing": {
+      "get": {
+        "tags": ["Public Catalog"],
+        "operationId": "getPublicModelPricing",
+        "summary": "USD pricing, prompt-token tiers, and segmented price list for one model",
+        "parameters": [
+          { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "example": "claude-haiku-5-5" }
+        ],
+        "responses": {
+          "200": { "description": "Single-model pricing including `modes`, `official`, `originalTiers`, and `priceList`" },
+          "404": {
+            "description": "Model not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          }
+        }
+      }
+    },
+    "/api/public/models/health": {
+      "get": {
+        "tags": ["Public Catalog"],
+        "operationId": "getPublicModelsHealth",
+        "summary": "Bulk 30-day observed uptime and output TPS for all catalog models",
+        "responses": {
+          "200": {
+            "description": "Health list under `data.items` (`window: \"30d\"`, `status`, `metrics.uptimePercent`, `metrics.outputTps`, `metrics.lastObservedAt`)"
+          }
+        }
+      }
+    },
+    "/api/public/models/{slug}/health": {
+      "get": {
+        "tags": ["Public Catalog"],
+        "operationId": "getPublicModelHealth",
+        "summary": "30-day observed uptime and output TPS for one model (including `byMode`)",
+        "parameters": [
+          { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "example": "claude-haiku-5-5" }
+        ],
+        "responses": {
+          "200": { "description": "Single-model 30-day health summary with `byMode`" },
+          "404": {
+            "description": "Model not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HostlinkuErrorEnvelope" } } }
+          }
+        }
+      }
+    },
+    "/api/public/service-modes": {
+      "get": {
+        "tags": ["Public Catalog"],
+        "operationId": "getPublicServiceModes",
+        "summary": "Summary of active tiers (`performance` and `dedicated`) and assigned models",
+        "responses": {
+          "200": { "description": "List of active tiers with model counts and summary pricing" }
         }
       }
     }

@@ -1,27 +1,17 @@
-# Hostlinku OpenAPI 规范与 Postman 集合
+# Hostlinku OpenAPI 3.1 与 Postman 集合
 
 [![CI](https://github.com/dyocodes/hostlinku-openapi/actions/workflows/ci.yml/badge.svg)](https://github.com/dyocodes/hostlinku-openapi/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [English](README.md) | [Bahasa Indonesia](README.id.md) | [日本語](README.ja.md) | **简体中文**
 
-适用于 [Hostlinku](https://hostlinku.com) AI 网关（`https://api.hostlinku.com`）的 OpenAPI 3.1 规范与 Postman Collection v2.1.0。
+面向 [Hostlinku](https://hostlinku.com) AI 网关的 **OpenAPI 3.1.0** 规范与 **Postman Collection v2.1.0**，完整覆盖**四种线协议**和**四层公开目录 API**（共 15 个端点）。
 
-## 收录的接口端点
+## 内容概览
 
-| 方法与路径 | 协议 / 用途 | 鉴权方式 |
-|---|---|---|
-| `GET /api/public/models` | 公开模型目录与实时 USD 定价 | 无需鉴权 |
-| `GET /v1/models` | 当前 API Key 可调用的模型 slug 列表 | Bearer / `x-api-key` |
-| `POST /v1/chat/completions` | OpenAI Chat Completions（支持 SSE 流式） | Bearer |
-| `POST /v1/messages` | Anthropic Messages（支持 Prompt Cache 与 SSE） | `x-api-key` / Bearer |
-| `POST /v1/messages/count_tokens` | 免费输入 token 计数 | `x-api-key` / Bearer |
-| `POST /v1/responses` | OpenAI Responses API（无状态） | Bearer |
-
-## 导入到 API 客户端
-
-- **Postman：** 导入 [`postman/hostlinku-api.postman_collection.json`](postman/hostlinku-api.postman_collection.json)，打开 **Variables** 标签页，将 `apiKey` 替换为你在 [Console](https://console.hostlinku.com) 创建的 `sk-...` 密钥。
-- **Bruno / Insomnia / Hoppscotch / Scalar / Swagger：** 直接导入 [`openapi.json`](openapi.json) 并配置 Bearer 或 `x-api-key` 认证。
+- [`openapi.json`](openapi.json) — 包含 `bearerAuth`、`anthropicKeyAuth`、`geminiKeyAuth` 认证方案、四种协议错误响应结构以及 **Dedicated** / **Performance** 层级定义的 OpenAPI 3.1.0 规范。
+- [`postman/hostlinku-api.postman_collection.json`](postman/hostlinku-api.postman_collection.json) — 分为 **Gateway Wire Protocols**（8 个请求）与 **Public Catalog (No Auth)**（7 个请求）两个目录。
+- [`scripts/validate-specs.mjs`](scripts/validate-specs.mjs) — 零依赖校验脚本。
 
 ## 本地校验
 
@@ -29,12 +19,13 @@
 node scripts/validate-specs.mjs
 ```
 
-## 链接
+前往 [Hostlinku Console](https://console.hostlinku.cloud/api-keys/) 创建 API Key。单个 API Key 即可访问所有启用的 **Dedicated** 与 **Performance** 模型，系统会按模型自动路由。
 
-- API 参考文档：<https://docs.hostlinku.com/zh/api-reference>
-- 代码示例仓库：<https://github.com/dyocodes/hostlinku-api-examples>
-- Console：<https://console.hostlinku.com>
+## 相关链接
+
+- 文档：<https://docs.hostlinku.com/api-reference>
+- API 示例：<https://github.com/dyocodes/hostlinku-api-examples>
 
 ## 许可证
 
-[MIT](LICENSE)。规范中仅包含占位符凭证。
+[MIT](LICENSE)

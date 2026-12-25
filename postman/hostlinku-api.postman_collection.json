@@ -1,116 +1,246 @@
 {
   "info": {
     "name": "Hostlinku AI Gateway API",
-    "_postman_id": "a7f3c8d2-9b1e-4c6a-8e34-001122334455",
-    "description": "Postman collection covering OpenAI Chat Completions, Anthropic Messages, OpenAI Responses, model discovery, and public USD pricing.",
+    "description": "Postman collection covering all four Hostlinku wire protocols (OpenAI Chat Completions, OpenAI Responses, Anthropic Messages + count_tokens, Google Gemini Native /v1beta) and the four-layer public catalog API.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     { "key": "baseUrl", "value": "https://api.hostlinku.com", "type": "string" },
-    { "key": "apiKey", "value": "sk-your-api-key", "type": "string" }
+    { "key": "apiKey", "value": "sk-your-api-key", "type": "string" },
+    { "key": "openaiModel", "value": "gpt-6-3-astra", "type": "string" },
+    { "key": "claudeModel", "value": "claude-haiku-5-5", "type": "string" },
+    { "key": "geminiModel", "value": "gemini-4-hydrogen", "type": "string" },
+    { "key": "dedicatedModel", "value": "deepseek-v4-1-flash", "type": "string" }
   ],
   "item": [
     {
-      "name": "Public Model Catalog & USD Pricing",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "{{baseUrl}}/api/public/models?limit=100",
-          "host": ["{{baseUrl}}"],
-          "path": ["api", "public", "models"],
-          "query": [{ "key": "limit", "value": "100" }]
-        }
-      }
-    },
-    {
-      "name": "List Key Models (/v1/models)",
-      "request": {
-        "method": "GET",
-        "header": [{ "key": "Authorization", "value": "Bearer {{apiKey}}" }],
-        "url": {
-          "raw": "{{baseUrl}}/v1/models",
-          "host": ["{{baseUrl}}"],
-          "path": ["v1", "models"]
-        }
-      }
-    },
-    {
-      "name": "Chat Completions (/v1/chat/completions)",
-      "request": {
-        "method": "POST",
-        "header": [
-          { "key": "Content-Type", "value": "application/json" },
-          { "key": "Authorization", "value": "Bearer {{apiKey}}" }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"model\": \"gpt-5-5\",\n  \"max_tokens\": 256,\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"Explain what an API gateway is in two sentences.\" }\n  ]\n}"
+      "name": "Gateway Wire Protocols",
+      "item": [
+        {
+          "name": "List Active Models (/v1/models)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{apiKey}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/v1/models",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "models"]
+            }
+          }
         },
-        "url": {
-          "raw": "{{baseUrl}}/v1/chat/completions",
-          "host": ["{{baseUrl}}"],
-          "path": ["v1", "chat", "completions"]
+        {
+          "name": "Retrieve Gateway Model (/v1/models/{model})",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{apiKey}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/v1/models/{{dedicatedModel}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "models", "{{dedicatedModel}}"]
+            }
+          }
+        },
+        {
+          "name": "Chat Completions (/v1/chat/completions)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{apiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"{{openaiModel}}\",\n  \"max_tokens\": 256,\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"Explain what an API gateway is in two sentences.\" }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/chat/completions",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "chat", "completions"]
+            }
+          }
+        },
+        {
+          "name": "Anthropic Messages (/v1/messages)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" },
+              { "key": "anthropic-version", "value": "2023-06-01" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"{{claudeModel}}\",\n  \"max_tokens\": 256,\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"Explain what an API gateway is in two sentences.\" }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/messages",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "messages"]
+            }
+          }
+        },
+        {
+          "name": "Anthropic Count Tokens (/v1/messages/count_tokens)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-api-key", "value": "{{apiKey}}" },
+              { "key": "anthropic-version", "value": "2023-06-01" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"{{claudeModel}}\",\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"Hello!\" }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/messages/count_tokens",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "messages", "count_tokens"]
+            }
+          }
+        },
+        {
+          "name": "OpenAI Responses (/v1/responses)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{apiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"{{openaiModel}}\",\n  \"max_output_tokens\": 256,\n  \"store\": false,\n  \"input\": \"What is an API gateway?\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/responses",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "responses"]
+            }
+          }
+        },
+        {
+          "name": "Gemini Generate Content (/v1beta/...:generateContent)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-goog-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contents\": [\n    { \"role\": \"user\", \"parts\": [{ \"text\": \"Name the capital of Japan.\" }] }\n  ],\n  \"generationConfig\": {\n    \"maxOutputTokens\": 512\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1beta/models/{{geminiModel}}:generateContent",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1beta", "models", "{{geminiModel}}:generateContent"]
+            }
+          }
+        },
+        {
+          "name": "Gemini Stream Generate Content (/v1beta/...:streamGenerateContent?alt=sse)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-goog-api-key", "value": "{{apiKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contents\": [\n    { \"role\": \"user\", \"parts\": [{ \"text\": \"Count from 1 to 5.\" }] }\n  ],\n  \"generationConfig\": {\n    \"maxOutputTokens\": 256\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1beta/models/{{geminiModel}}:streamGenerateContent?alt=sse",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1beta", "models", "{{geminiModel}}:streamGenerateContent"],
+              "query": [{ "key": "alt", "value": "sse" }]
+            }
+          }
         }
-      }
+      ]
     },
     {
-      "name": "Anthropic Messages (/v1/messages)",
-      "request": {
-        "method": "POST",
-        "header": [
-          { "key": "Content-Type", "value": "application/json" },
-          { "key": "x-api-key", "value": "{{apiKey}}" },
-          { "key": "anthropic-version", "value": "2023-06-01" }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"model\": \"claude-haiku-4-5\",\n  \"max_tokens\": 256,\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"Explain what an API gateway is in two sentences.\" }\n  ]\n}"
+      "name": "Public Catalog (No Auth)",
+      "item": [
+        {
+          "name": "Public Model List (/api/public/models)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/public/models?pageSize=200",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "public", "models"],
+              "query": [{ "key": "pageSize", "value": "200" }]
+            }
+          }
         },
-        "url": {
-          "raw": "{{baseUrl}}/v1/messages",
-          "host": ["{{baseUrl}}"],
-          "path": ["v1", "messages"]
-        }
-      }
-    },
-    {
-      "name": "Anthropic Count Tokens (/v1/messages/count_tokens)",
-      "request": {
-        "method": "POST",
-        "header": [
-          { "key": "Content-Type", "value": "application/json" },
-          { "key": "x-api-key", "value": "{{apiKey}}" },
-          { "key": "anthropic-version", "value": "2023-06-01" }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"model\": \"claude-haiku-4-5\",\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"Hello!\" }\n  ]\n}"
+        {
+          "name": "Public Model Detail (/api/public/models/{slug})",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/public/models/{{claudeModel}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "public", "models", "{{claudeModel}}"]
+            }
+          }
         },
-        "url": {
-          "raw": "{{baseUrl}}/v1/messages/count_tokens",
-          "host": ["{{baseUrl}}"],
-          "path": ["v1", "messages", "count_tokens"]
-        }
-      }
-    },
-    {
-      "name": "OpenAI Responses (/v1/responses)",
-      "request": {
-        "method": "POST",
-        "header": [
-          { "key": "Content-Type", "value": "application/json" },
-          { "key": "Authorization", "value": "Bearer {{apiKey}}" }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"model\": \"gpt-5-5\",\n  \"max_output_tokens\": 256,\n  \"store\": false,\n  \"input\": \"What is an API gateway?\"\n}"
+        {
+          "name": "Public Pricing Catalog (/api/public/pricing)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/public/pricing",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "public", "pricing"]
+            }
+          }
         },
-        "url": {
-          "raw": "{{baseUrl}}/v1/responses",
-          "host": ["{{baseUrl}}"],
-          "path": ["v1", "responses"]
+        {
+          "name": "Public Model Pricing (/api/public/models/{slug}/pricing)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/public/models/{{claudeModel}}/pricing",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "public", "models", "{{claudeModel}}", "pricing"]
+            }
+          }
+        },
+        {
+          "name": "Public Models Health 30d (/api/public/models/health)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/public/models/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "public", "models", "health"]
+            }
+          }
+        },
+        {
+          "name": "Public Model Health 30d (/api/public/models/{slug}/health)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/public/models/{{claudeModel}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "public", "models", "{{claudeModel}}", "health"]
+            }
+          }
+        },
+        {
+          "name": "Public Service Modes (/api/public/service-modes)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/public/service-modes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "public", "service-modes"]
+            }
+          }
         }
-      }
+      ]
     }
   ]
 }
